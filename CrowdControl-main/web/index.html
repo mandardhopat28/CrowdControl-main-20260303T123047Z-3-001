@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>CrowdControl Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Tailwind via CDN (for quick modern styling) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React + ReactDOM (UMD) -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <!-- Babel for JSX in browser (dev only) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  </head>
+  <body class="bg-slate-950 text-slate-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      const riskColor = (risk) => {
+        switch (risk) {
+          case "Normal":
+            return "bg-emerald-500";
+          case "High density":
+            return "bg-amber-500";
+          case "STAMPede RISK":
+            return "bg-red-600";
+          default:
+            return "bg-slate-500";
+        }
+      };
+
+      const Dashboard = () => {
+        const [streams, setStreams] = useState([
+          {
+            id: "stream-1",
+            label: "Stream 1",
+            videoSrc: "", // will be filled from user file input
+            peopleCount: 0,
+            capacity: 40,
+            behavior: "Calm",
+            crowdRisk: "Normal",
+            theftLike: false,
+          },
+          {
+            id: "stream-2",
+            label: "Stream 2",
+            videoSrc: "",
+            peopleCount: 0,
+            capacity: 60,
+            behavior: "Calm",
+            crowdRisk: "Normal",
+            theftLike: false,
+          },
+        ]);
+
+        // Backend connection (WebSocket) + fallback mock updates
+        useEffect(() => {
+          let ws;
+          let mockTimer;
+
+          try {
+            ws = new WebSocket("ws://localhost:8000/ws/crowd");
+            ws.onmessage = (event) => {
+              const data = JSON.parse(event.data);
+              // data should contain at least { id, peopleCount, capacity, behavior, crowdRisk, theftLike }
+              setStreams((prev) =>
+                prev.map((s) => (s.id === data.id ? { ...s, ...data } : s))
+              );
+            };
+            ws.onerror = () => {
+              // If WebSocket fails, fall back to mock data
+              if (!mockTimer) {
+                mockTimer = setInterval(() => {
+                  setStreams((prev) =>
+                    prev.map((s) => ({
+                      ...s,
+                      peopleCount: Math.max(
+                        0,
+                        Math.min(
+                          s.capacity,
+                          s.peopleCount + (Math.random() > 0.5 ? 1 : -1)
+                        )
+                      ),
+                      behavior:
+                        Math.random() < 0.7
+                          ? "Calm"
+                          : Math.random() < 0.5
+                          ? "Active"
+                          : "Panic-like",
+                      crowdRisk: Math.random() < 0.85 ? "Normal" : "High density",
+                      theftLike: Math.random() < 0.05,
+                    }))
+                  );
+                }, 1500);
+              }
+            };
+          } catch (e) {
+            // If WebSocket constructor itself fails, use mock
+            mockTimer = setInterval(() => {
+              setStreams((prev) =>
+                prev.map((s) => ({
+                  ...s,
+                  peopleCount: Math.max(
+                    0,
+                    Math.min(
+                      s.capacity,
+                      s.peopleCount + (Math.random() > 0.5 ? 1 : -1)
+                    )
+                  ),
+                  behavior:
+                    Math.random() < 0.7
+                      ? "Calm"
+                      : Math.random() < 0.5
+                      ? "Active"
+                      : "Panic-like",
+                  crowdRisk: Math.random() < 0.85 ? "Normal" : "High density",
+                  theftLike: Math.random() < 0.05,
+                }))
+              );
+            }, 1500);
+          }
+
+          return () => {
+            if (ws) ws.close();
+            if (mockTimer) clearInterval(mockTimer);
+          };
+        }, []);
+
+        const totalPeople = streams.reduce((sum, s) => sum + s.peopleCount, 0);
+        const totalCapacity = streams.reduce((sum, s) => sum + s.capacity, 0);
+
+        return (
+          <div className="min-h-screen bg-slate-950 text-slate-50">
+            {/* Top bar */}
+            <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
+              <div className="mx-auto max-w-7xl px-6 py-4 flex items-center justify-between">
+                <div>
+                  <h1 className="text-xl font-semibold tracking-tight">
+                    CrowdControl Dashboard
+                  </h1>
+                  <p className="text-sm text-slate-400">
+                    Live crowd &amp; behaviour monitoring across multiple streams
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <div className="flex flex-col text-right">
+                    <span className="text-xs uppercase text-slate-400">
+                      Total Occupancy
+                    </span>
+                    <span className="text-sm font-medium">
+                      {totalPeople} / {totalCapacity}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400">
+                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                    System Online
+                  </span>
+                </div>
+              </div>
+            </header>
+
+            <main className="mx-auto max-w-7xl px-6 py-6 grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-6">
+              {/* Video grid */}
+              <section className="space-y-4">
+                <h2 className="text-sm font-semibold tracking-wide text-slate-400 uppercase">
+                  Live Streams
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {streams.map((stream, idx) => {
+                    const density =
+                      stream.capacity > 0
+                        ? Math.min(
+                            100,
+                            Math.round((stream.peopleCount / stream.capacity) * 100)
+                          )
+                        : 0;
+                    return (
+                      <div
+                        key={stream.id}
+                        className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-lg shadow-black/40 flex flex-col"
+                      >
+                        {/* Video */}
+                        <div className="relative aspect-video bg-black">
+                          {stream.videoSrc ? (
+                            <video
+                              src={stream.videoSrc}
+                              autoPlay
+                              muted
+                              loop
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xs text-slate-500">
+                              Select a video file for {stream.label} below.
+                            </div>
+                          )}
+                          <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent px-4 pt-3 pb-6 flex justify-between items-center">
+                            <div>
+                              <p className="text-xs uppercase tracking-wide text-slate-300">
+                                {stream.label}
+                              </p>
+                              <p className="text-[11px] text-slate-400">
+                                {density}% of capacity · {stream.peopleCount} people
+                              </p>
+                            </div>
+                            <span
+                              className={
+                                "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-50 " +
+                                riskColor(stream.crowdRisk)
+                              }
+                            >
+                              {stream.crowdRisk}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Stats row */}
+                        <div className="p-4 grid grid-cols-3 gap-3 text-xs">
+                          <div>
+                            <p className="text-slate-400 text-[11px] uppercase tracking-wide">
+                              Behaviour
+                            </p>
+                            <p className="mt-1 text-sm font-medium">
+                              {stream.behavior}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-slate-400 text-[11px] uppercase tracking-wide">
+                              Occupancy
+                            </p>
+                            <p className="mt-1 text-sm font-medium">
+                              {stream.peopleCount} / {stream.capacity}
+                            </p>
+                            <div className="mt-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className={
+                                  "h-full rounded-full " +
+                                  (density < 70
+                                    ? "bg-emerald-500"
+                                    : density < 100
+                                    ? "bg-amber-500"
+                                    : "bg-red-600")
+                                }
+                                style={{ width: density + "%" }}
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <p className="text-slate-400 text-[11px] uppercase tracking-wide">
+                              Theft-like
+                            </p>
+                            <p
+                              className={
+                                "mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium " +
+                                (stream.theftLike
+                                  ? "bg-red-600/20 text-red-400 border border-red-600/40"
+                                  : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30")
+                              }
+                            >
+                              {stream.theftLike ? "Possible incident" : "Clear"}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Control panel */}
+              <aside className="space-y-4">
+                <h2 className="text-sm font-semibold tracking-wide text-slate-400 uppercase">
+                  Control Panel
+                </h2>
+                <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-300 mb-1">
+                      Streams
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Choose a local video file for each stream and tune their safe capacities.
+                    </p>
+                  </div>
+                  {streams.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-3"
+                    >
+                      <p className="text-xs font-medium text-slate-200">
+                        {idx === 0 ? "Stream 1" : "Stream 2"}
+                      </p>
+
+                      {/* Video file input */}
+                      <div className="flex flex-col gap-1 text-xs text-slate-300">
+                        <span>Video file</span>
+                        <input
+                          type="file"
+                          accept="video/*"
+                          className="block w-full text-[11px] text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-100 hover:file:bg-slate-700"
+                          onChange={(e) => {
+                            const file = e.target.files && e.target.files[0];
+                            if (!file) return;
+                            const url = URL.createObjectURL(file);
+                            setStreams((prev) =>
+                              prev.map((x) =>
+                                x.id === s.id ? { ...x, videoSrc: url } : x
+                              )
+                            );
+                          }}
+                        />
+                      </div>
+
+                      {/* Capacity control */}
+                      <label className="flex items-center justify-between text-xs text-slate-300">
+                        <span>Safe capacity</span>
+                        <input
+                          type="number"
+                          className="ml-2 w-20 rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 text-xs"
+                          value={s.capacity}
+                          onChange={(e) => {
+                            const cap = Number(e.target.value) || 0;
+                            setStreams((prev) =>
+                              prev.map((x) =>
+                                x.id === s.id ? { ...x, capacity: cap } : x
+                              )
+                            );
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </aside>
+            </main>
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<Dashboard />);
+    </script>
+  </body>
+</html>
+
